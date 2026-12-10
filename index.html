@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>星礼对决 · 演示直播间 | 主播 1v1 PK 音游 WebAR</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- 9:16 1v1 PK Live Stage -->
+      <main class="live-stage" id="live-stage">
+        <video id="webcam" playsinline muted autoplay></video>
+        <canvas id="ar-canvas"></canvas>
+
+        <!-- Top Live Header -->
+        <header class="live-top-bar">
+          <div class="host-pill">
+            <div class="host-avatar">✨</div>
+            <div class="host-meta">
+              <div class="host-title-row">
+                <span class="host-name">星礼对决 · 演示直播间</span>
+                <span class="live-badge">PK</span>
+              </div>
+              <div class="host-stats-row">
+                <span class="viewer-count">👁 1.8K</span>
+                <span class="score-pill">💎 <strong id="score-val">0</strong></span>
+                <span class="combo-mini hidden" id="combo-mini">x1</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="top-actions">
+            <button id="btn-sound" class="icon-btn" title="音效开关" aria-label="音效开关">🔊</button>
+            <button id="btn-guide-reopen" class="icon-btn" title="查看玩法引导" aria-label="玩法引导">📖</button>
+            <button id="btn-mode-switch" class="icon-btn" title="切换摄像头/模拟模式" aria-label="切换模式">🎥</button>
+            <button id="btn-roi-toggle" class="roi-toggle-btn" title="展开/收起 ROI 性能监控">
+              <span class="dot-live"></span>
+              <span>ROI</span>
+              <span id="hud-fps-mini">--</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- 1v1 PK Battle Split Bar & Countdown Timer -->
+        <section class="pk-battle-bar" id="pk-battle-bar">
+          <div class="pk-scores-row">
+            <span class="pk-side my">我方 <strong id="my-pk-score">0</strong></span>
+            <span class="pk-timer-pill" id="pk-timer">PK 01:00</span>
+            <span class="pk-side rival">模拟对手 <strong id="rival-pk-score">0</strong></span>
+          </div>
+          <div class="pk-split-track">
+            <div class="pk-split-my" id="pk-bar-my" style="width: 50%"></div>
+          </div>
+        </section>
+
+        <!-- Ultimate charge bar: catch 30 orbs -> open mouth -> vortex clear -->
+        <div class="energy-wrap pk-offset" id="energy-bar-wrap">
+          <div class="energy-label-row">
+            <span>🌀 张嘴清屏充能</span>
+            <span id="energy-pct">接球 0 / 30 · 满了张嘴清屏</span>
+          </div>
+          <div class="energy-track">
+            <div class="energy-fill" id="energy-fill"></div>
+          </div>
+        </div>
+
+        <!-- Collapsible Real ROI Monitor (Strictly real measured metrics) -->
+        <aside class="roi-hud collapsed" id="roi-hud">
+          <div class="roi-hud-header">
+            <span>⚡ ROI Monitor · 30Hz AI / 60Hz 物理</span>
+            <span class="status-tag" id="hud-face">STANDBY</span>
+          </div>
+          <div class="roi-grid">
+            <div class="roi-metric">
+              <span class="roi-label">渲染帧率</span>
+              <span class="roi-value" id="hud-fps">-- FPS</span>
+            </div>
+            <div class="roi-metric">
+              <span class="roi-label">AI 推理耗时</span>
+              <span class="roi-value" id="hud-infer">-- ms</span>
+            </div>
+            <div class="roi-metric">
+              <span class="roi-label">粒子对象池</span>
+              <span class="roi-value" id="hud-pool">0/300</span>
+            </div>
+          </div>
+          <div class="blendshape-bars">
+            <div class="bs-row">
+              <span class="bs-name">张嘴清屏</span>
+              <div class="bs-track">
+                <div class="bs-fill cyan" id="bar-jaw"></div>
+                <div class="bs-thresh" id="thresh-jaw"></div>
+              </div>
+              <span class="bs-val" id="val-jaw">0.00</span>
+            </div>
+          </div>
+          <div class="roi-sub-status" id="roi-ult-status">大招充能 0/30（未满时张嘴无效 · 阈值 0.42）</div>
+        </aside>
+
+        <!-- Center Kinetic Banners & 3-2-1 Countdown -->
+        <div class="center-fx-layer">
+          <div class="pk-countdown-text hidden" id="pk-countdown-text">3</div>
+          <div class="combo-banner hidden" id="combo-banner">COMBO x2</div>
+          <div class="supernova-banner hidden" id="supernova-banner">🌀 张嘴黑洞吸屏 · 3x 反杀！</div>
+        </div>
+
+        <!-- Simulated Live Danmaku (Bottom-Left Safe Zone) -->
+        <div class="danmaku-area" id="danmaku-list" aria-live="polite"></div>
+
+        <!-- Bottom Gift-Driven Trigger Bar (Mock Demo Data) -->
+        <div class="gift-dock">
+          <div class="mock-hint-line">演示模拟数据 · 观众送礼才会掉落对应礼球</div>
+          <footer class="gift-bar" title="演示模拟数据送礼栏">
+            <button class="gift-btn rose" data-gift="rose">
+              <span class="g-icon">🌹</span>
+              <span class="g-text">玫瑰 2球</span>
+            </button>
+            <button class="gift-btn star" data-gift="star">
+              <span class="g-icon">✨</span>
+              <span class="g-text">星币 4球</span>
+            </button>
+            <button class="gift-btn rocket" data-gift="rocket">
+              <span class="g-icon">🚀</span>
+              <span class="g-text">火箭 6球</span>
+            </button>
+            <button class="gift-btn charge" id="btn-fill-energy" title="开发调试：一键充满大招（仅 ?debug=1 时显示）">
+              <span class="g-icon">⚡</span>
+              <span class="g-text">满能测试</span>
+            </button>
+            <button class="gift-btn auto active" id="btn-sim-fan" title="模拟观众在 PK 中按真实频率送礼（关闭后仅手动送礼才掉球）">
+              <span class="g-icon">🎁</span>
+              <span class="g-text">模拟观众</span>
+            </button>
+          </footer>
+        </div>
+
+        <!-- 1. Initial Entry Modal (Camera / Sim Selection) -->
+        <div class="start-modal" id="start-modal">
+          <div class="modal-card">
+            <div class="modal-badge">Part 3 · 主播 1v1 PK 音游 WebAR 原型</div>
+            <h1>星礼对决<br /><span>StarCatcher PK</span></h1>
+            <p class="modal-desc">
+              围绕直播间真实 <strong>1v1 主播 PK 赛</strong> 打造：观众送礼掉落礼球，主播戴着 AR 皇冠用头接球，接满 30 球张嘴吸屏反杀！
+            </p>
+            <div class="modal-actions">
+              <button class="primary-btn" id="btn-start-cam">🎥 开启摄像头进入玩法说明</button>
+              <button class="secondary-btn" id="btn-start-sim">🖱️ 无摄像头？鼠标/空格模拟进入</button>
+            </div>
+            <p class="start-status" id="start-status">就绪：点击后先查看极简玩法说明，再开始 60 秒 PK 倒计时</p>
+          </div>
+        </div>
+
+        <!-- 2. Single-Screen 2-Rule Pre-Game Onboarding Modal -->
+        <div class="start-modal hidden" id="tutorial-modal">
+          <div class="modal-card tutorial-card">
+            <div class="modal-badge">PK 玩法说明 · 2 步上手</div>
+            <h2 class="tut-title">60 秒 1v1 星礼对决</h2>
+
+            <div class="simple-rule-list">
+              <div class="simple-rule-card">
+                <div class="sr-icon">🎯</div>
+                <div class="sr-text">
+                  <strong>1. 用头接球打连击</strong>
+                  <p>观众送礼后礼球一个一个落下（约每秒 1 个），左右移头用头顶<b>皇冠</b>接球叠 <b>COMBO</b>，60 秒内总分更高获胜！</p>
+                </div>
+              </div>
+              <div class="simple-rule-card">
+                <div class="sr-icon">🌀</div>
+                <div class="sr-text">
+                  <strong>2. 接满 30 球，张嘴释放清屏大招</strong>
+                  <p>累计接住 <b>30</b> 个礼球后大招充满，<b>张大嘴巴</b>开启黑洞漩涡，吸光全场礼球拿 <b>3 倍</b>分！没充满时张嘴不会触发。</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="tut-tip-box">
+              🖱️ 无摄像头模拟：移动鼠标接球 · 接满 30 球后按住 <strong>Space 空格键或左键</strong> 张嘴清屏
+            </div>
+
+            <button class="primary-btn" id="btn-tut-start">🚀 我知道了，开始 60s PK！</button>
+          </div>
+        </div>
+
+        <!-- 3. PK Match Result Summary Modal -->
+        <div class="start-modal hidden" id="pk-result-modal">
+          <div class="modal-card result-card">
+            <div class="result-badge" id="result-badge">🏆 PK 胜利 · VICTORY</div>
+            <h2 class="result-headline" id="result-headline">恭喜拿下本局 PK！</h2>
+            <div class="result-vs-box">
+              <div class="vs-col my">
+                <span class="vs-label">我方实测总分</span>
+                <strong id="res-my-score">0</strong>
+              </div>
+              <div class="vs-mid">VS</div>
+              <div class="vs-col rival">
+                <span class="vs-label">模拟对手总分</span>
+                <strong id="res-rival-score">0</strong>
+              </div>
+            </div>
+            <div class="result-stats-grid">
+              <div class="r-stat">
+                <span>最高连击</span>
+                <strong id="res-max-combo">0</strong>
+              </div>
+              <div class="r-stat">
+                <span>命中礼球</span>
+                <strong id="res-caught">0</strong>
+              </div>
+              <div class="r-stat">
+                <span>张嘴清屏</span>
+                <strong id="res-ults">0 次</strong>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button class="primary-btn" id="btn-pk-rematch">🔄 再来一局 PK</button>
+              <button class="secondary-btn" id="btn-pk-review-guide">📖 重看玩法引导</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Desktop Side Guide Panel -->
+      <aside class="side-guide">
+        <div class="guide-brand">
+          <span class="guide-pill">Part 3 · 主播 1v1 PK 音游原型</span>
+          <h2>《星礼对决》<br />StarCatcher PK</h2>
+          <p class="guide-sub">
+            瞄准直播间<strong>两两主播 PK 赛</strong>真实场景：把传统“喊麦拼榜单”变成「观众送礼掉球 × 主播戴皇冠用头接球 × 接满 30 球张嘴清屏反杀」的 60 秒小游戏。
+          </p>
+        </div>
+
+        <div class="guide-section">
+          <h3>核心业务闭环（精简双动作）</h3>
+          <div class="trigger-card">
+            <div class="t-head"><span>1. 送礼才掉球</span><span class="t-tag">约 1 球/秒</span></div>
+            <p>玫瑰 2 球 / 星币 4 球 / 火箭 6 球，排队后每 0.8 秒放 1 个，屏幕上最多 3 个未接的球，不会密集下落；关闭「模拟观众」后不送礼就不掉球。</p>
+          </div>
+          <div class="trigger-card">
+            <div class="t-head"><span>2. 皇冠接球连击</span><span class="t-tag gold">每球只算 1 次</span></div>
+            <p>AR 皇冠跟随头部位置与倾斜，球碰到皇冠会弹起；每个球只在第一次接住时计分和充能，连击越高单球分越高，漏接则连击清零。</p>
+          </div>
+          <div class="trigger-card">
+            <div class="t-head"><span>3. 接满 30 球：张嘴清屏</span><span class="t-tag cyan">3x 反杀清屏</span></div>
+            <p>累计接住 30 球后，张大嘴巴（<code>jawOpen &gt; 0.42</code> 并保持 <code>≥0.18s</code>，过滤正常说话）触发 1.55s 全屏漩涡吸光全场礼球；未充满时张嘴无效。</p>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h3>系统 ROI 与性能红线设计</h3>
+          <ul class="roi-bullets">
+            <li><strong>零外部 CDN 防白屏</strong>：WASM 与 <code>face_landmarker.task</code> 全量本地化于 <code>public/</code>，国内外同源秒开。</li>
+            <li><strong>30Hz AI + 60Hz 物理插值</strong>：<code>detectForVideo</code> 节流至 33ms，渲染循环 60fps 指数平滑跟随。</li>
+            <li><strong>固定 300 槽粒子对象池</strong>：预分配循环复用，<code>ROI Monitor</code> 仅展示真实采集指标。</li>
+          </ul>
+        </div>
+
+        <div class="guide-sim-hint">
+          💡 <strong>桌面无摄像头快捷操作</strong>：鼠标移动控制皇冠接球 · 接满 30 球后按住 <kbd>Space</kbd> 或鼠标左键张嘴吸屏清场。
+        </div>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

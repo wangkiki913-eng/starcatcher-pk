@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+PROJECT_BRIEF.md
+public/ref_media/
+public/references.html
+*.mp4
+.DS_Store
