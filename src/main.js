@@ -28,6 +28,8 @@ const pkCountdownTextEl = document.getElementById('pk-countdown-text');
 const energyWrapEl = document.getElementById('energy-bar-wrap');
 const energyFillEl = document.getElementById('energy-fill');
 const energyPctEl = document.getElementById('energy-pct');
+const heatRowEl = document.getElementById('heat-row');
+const heatLabelEl = document.getElementById('heat-label');
 
 // Real ROI Monitor
 const roiHudEl = document.getElementById('roi-hud');
@@ -82,6 +84,9 @@ let rivalScore = 0;
 let rivalTickTimer = 2.6;
 let simFanOn = true;
 let simFanTimer = 1.6;
+// Simulated "gift rush": several viewers send gifts within ~2s (like a real PK peak).
+let rushTimer = 12;
+const rushPending = [];
 
 let comboTimer = null;
 let ultBannerTimer = null;
@@ -181,6 +186,13 @@ const physics = createPhysicsEngine({
             : `送出 🚀 火箭风暴 → 掉落 ${count} 颗礼球！`;
       pushDanmaku(u, label, kind === 'rocket');
     },
+    onHeatChange(level, info) {
+      heatRowEl.className = `heat-row lv${level}`;
+      heatLabelEl.textContent = `礼物热度 · ${info.name}`;
+      if (level === 2 && gamePhase === 'playing') {
+        pushDanmaku('🔥 礼物雨', '全场在刷礼！掉球加速，同屏球变多', true);
+      }
+    },
     onUltimateStart() {
       supernovaBannerEl.classList.remove('hidden');
       clearTimeout(ultBannerTimer);
@@ -244,7 +256,9 @@ function startPkMatch() {
   gamePhase = 'playing';
   pkTimeRemaining = PK_DURATION_SEC;
   rivalTickTimer = 2.6;
-  simFanTimer = 2.2;
+  simFanTimer = 1.2;
+  rushTimer = 10 + Math.random() * 4;
+  rushPending.length = 0;
   physics.setPlaying(true);
   pushDanmaku('PK 裁判', '⚔️ 60 秒 1v1 PK 正式开始！观众送礼掉球，用头接球连击！', true);
   if (simFanOn) {
@@ -401,13 +415,31 @@ function loop(nowMs) {
 
       // Optional simulated audience gifting (orbs are still released one by one by the dispenser)
       if (simFanOn) {
+        // Steady trickle: one viewer gift every 2-3s
         simFanTimer -= safeDt;
         if (simFanTimer <= 0) {
-          simFanTimer = 2.2 + Math.random() * 1.0;
-          if (physics.getQueuedDropCount() < 3) {
+          simFanTimer = 2.0 + Math.random() * 1.0;
+          if (physics.getQueuedDropCount() < 8) {
             const r = Math.random();
-            const kind = r < 0.62 ? 'rose' : r < 0.9 ? 'star' : 'rocket';
+            const kind = r < 0.6 ? 'rose' : r < 0.88 ? 'star' : 'rocket';
             physics.triggerGiftPack(kind, stageW);
+          }
+        }
+        // Gift rush every 14-18s: 4-5 viewers gift within ~2s -> heat level "礼物雨"
+        rushTimer -= safeDt;
+        if (rushTimer <= 0) {
+          rushTimer = 14 + Math.random() * 4;
+          const n = 4 + Math.floor(Math.random() * 2);
+          for (let i = 0; i < n; i++) {
+            const r = Math.random();
+            rushPending.push({ at: i * (0.25 + Math.random() * 0.2), kind: r < 0.4 ? 'rose' : r < 0.75 ? 'star' : 'rocket' });
+          }
+        }
+        for (let i = rushPending.length - 1; i >= 0; i--) {
+          rushPending[i].at -= safeDt;
+          if (rushPending[i].at <= 0) {
+            physics.triggerGiftPack(rushPending[i].kind, stageW);
+            rushPending.splice(i, 1);
           }
         }
       }
@@ -511,6 +543,7 @@ btnFillEnergy.addEventListener('click', () => {
 btnSimFan.addEventListener('click', () => {
   simFanOn = !simFanOn;
   btnSimFan.classList.toggle('active', simFanOn);
+  if (!simFanOn) rushPending.length = 0;
   pushDanmaku(
     '系统提示',
     simFanOn ? '已开启模拟观众送礼（将定时送礼掉球）' : '已关闭模拟观众送礼（仅手动点击礼物才掉球）',

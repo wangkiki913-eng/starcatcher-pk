@@ -1,7 +1,8 @@
 /**
  * Pre-Allocated Object Pool Physics Engine for 1v1 Live PK Rhythm Mini-Game (星礼对决 · StarCatcher PK):
- * 1) Gift-driven orb drops: orbs ONLY spawn when viewers send gifts, released one at a time
- *    (fixed DROP_INTERVAL_SEC, at most MAX_FALLING_ORBS uncaught orbs on screen).
+ * 1) Gift-driven orb drops: orbs ONLY spawn when viewers send gifts. Orbs are released one at
+ *    a time; the more gifts arrive in a short time (gift heat), the faster they drop and the
+ *    more uncaught orbs may fall at once (HEAT_LEVELS).
  * 2) Crown / head elastic collision. Each orb is counted ONCE (first contact); later bounces
  *    of the same orb are physics only and never add combo, score or charge.
  * 3) Ultimate: catch ULTIMATE_CATCHES orbs to fully charge, then open mouth
@@ -17,9 +18,17 @@ export const MAX_SHOCKWAVES = 4;
 export const MAX_FLOATING_TEXTS = 24;
 // Charge needed for the ultimate = number of caught orbs (misses do not reset charge).
 export const ULTIMATE_CATCHES = 30;
-// Gift orbs are released one by one: ~1.25 orbs/sec, never a dense rain.
-export const DROP_INTERVAL_SEC = 0.8;
-export const MAX_FALLING_ORBS = 3;
+// Gift heat: every gifted orb adds 1 heat, heat decays with HEAT_DECAY_SEC.
+// More gifts in a short time -> shorter drop interval and more uncaught orbs on screen.
+export const HEAT_DECAY_SEC = 5;
+export const HEAT_LEVELS = [
+  { name: '普通', minHeat: 0, intervalSec: 0.55, maxFalling: 4 },
+  { name: '热闹', minHeat: 9, intervalSec: 0.35, maxFalling: 6 },
+  { name: '礼物雨', minHeat: 18, intervalSec: 0.2, maxFalling: 9 },
+];
+// Kept for reference / tests: the slowest (base) release interval and on-screen cap.
+export const DROP_INTERVAL_SEC = HEAT_LEVELS[0].intervalSec;
+export const MAX_FALLING_ORBS = HEAT_LEVELS[HEAT_LEVELS.length - 1].maxFalling;
 // A caught orb bounces off the crown, then fades out so the screen stays clean.
 const CAUGHT_ORB_LIFETIME_SEC = 1.1;
 
@@ -35,7 +44,7 @@ const GIFT_PRESETS = {
   rocket: { points: 100, radius: 32, gravityScale: 1.02, count: 6 },
 };
 
-const RHYTHM_LANES = [0.22, 0.4, 0.6, 0.78];
+const RHYTHM_LANES = [0.16, 0.3, 0.44, 0.58, 0.72, 0.86];
 
 export function createPhysicsEngine({ sprites, audio, callbacks }) {
   // Pre-allocated pools (zero per-frame object allocation)
@@ -101,9 +110,11 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     };
   }
 
-  // Rate-limited drop dispenser (one orb every DROP_INTERVAL_SEC)
+  // Rate-limited drop dispenser (interval and on-screen cap follow the gift heat level)
   const dropQueue = [];
   let dropCooldown = 0;
+  let heat = 0;
+  let heatLevel = 0;
   let laneCursor = 0;
   let elapsed = 0;
 
@@ -115,6 +126,8 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     orbsCaught: 0,
     ultimatesUsed: 0,
     energy: 0, // caught orbs toward the ultimate, 0..ULTIMATE_CATCHES
+    heatLevel: 0, // index into HEAT_LEVELS
+    maxFallingSeen: 0, // peak number of uncaught orbs on screen (test hook)
     hitArcFlash: 0,
     jawHoldTimer: 0,
     vortexClearTimer: 0,
@@ -241,6 +254,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
         laneNorm: RHYTHM_LANES[(startLane + i) % RHYTHM_LANES.length],
       });
     }
+    heat += total;
     callbacks?.onGift?.(kind, total, senderName);
   }
 
@@ -258,15 +272,27 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     if (!active) {
       dropQueue.length = 0;
       dropCooldown = 0;
+      heat = 0;
+      setHeatLevel(0);
       state.jawHoldTimer = 0;
       state.vortexClearTimer = 0;
       for (let i = 0; i < MAX_ORBS; i++) orbs[i].active = false;
     }
   }
 
+  function setHeatLevel(level) {
+    if (level === heatLevel) return;
+    heatLevel = level;
+    state.heatLevel = level;
+    callbacks?.onHeatChange?.(level, HEAT_LEVELS[level]);
+  }
+
   function resetMatch() {
     dropQueue.length = 0;
     dropCooldown = 0;
+    heat = 0;
+    setHeatLevel(0);
+    state.maxFallingSeen = 0;
     for (let i = 0; i < MAX_ORBS; i++) orbs[i].active = false;
     for (let i = 0; i < MAX_PARTICLES; i++) particles[i].active = false;
     for (let i = 0; i < MAX_SHOCKWAVES; i++) shockwaves[i].active = false;
@@ -403,22 +429,37 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
 
     const faceActive = trackerState.faceDetected;
 
-    // 1. Rate-limited dispenser: one orb every DROP_INTERVAL_SEC, and wait while
-    //    MAX_FALLING_ORBS uncaught orbs are already on screen (no dense rain).
+    // 1. Gift heat: decays over time; level up at once, level down with a small margin
+    //    (hysteresis) so the drop rate does not flicker between two levels.
+    heat *= Math.exp(-safeDt / HEAT_DECAY_SEC);
+    let target = 0;
+    for (let l = HEAT_LEVELS.length - 1; l > 0; l--) {
+      const need = HEAT_LEVELS[l].minHeat - (l <= heatLevel ? 2 : 0);
+      if (heat >= need) {
+        target = l;
+        break;
+      }
+    }
+    setHeatLevel(target);
+
+    // 2. Rate-limited dispenser: one orb per level interval, and wait while the level's
+    //    max number of uncaught orbs is already falling.
+    let falling = 0;
+    for (let i = 0; i < MAX_ORBS; i++) if (orbs[i].active && !orbs[i].energized) falling += 1;
     if (state.playing && dropQueue.length > 0) {
       dropCooldown -= safeDt;
-      let falling = 0;
-      for (let i = 0; i < MAX_ORBS; i++) if (orbs[i].active && !orbs[i].energized) falling += 1;
-      if (dropCooldown <= 0 && falling < MAX_FALLING_ORBS) {
+      const lvl = HEAT_LEVELS[heatLevel];
+      if (dropCooldown <= 0 && falling < lvl.maxFalling) {
         const next = dropQueue.shift();
-        spawnOrb(next.type, next.canvasW || canvasW, next.laneNorm);
-        dropCooldown = DROP_INTERVAL_SEC;
+        if (spawnOrb(next.type, next.canvasW || canvasW, next.laneNorm)) falling += 1;
+        dropCooldown = lvl.intervalSec;
       }
     } else {
       dropCooldown = Math.max(0, dropCooldown - safeDt);
     }
+    if (falling > state.maxFallingSeen) state.maxFallingSeen = falling;
 
-    // 2. Ultimate gate: full charge (ULTIMATE_CATCHES caught orbs) AND jawOpen > 0.42 held >= 0.18s
+    // 3. Ultimate gate: full charge (ULTIMATE_CATCHES caught orbs) AND jawOpen > 0.42 held >= 0.18s
     if (state.playing && faceActive && state.vortexClearTimer <= 0) {
       if (state.energy >= ULTIMATE_CATCHES && trackerState.jawOpen > ULTIMATE_CONFIG.jawThreshold) {
         state.jawHoldTimer += safeDt;
@@ -432,7 +473,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       state.jawHoldTimer = 0;
     }
 
-    // 3. Active Full-Screen Black-Hole Mouth Vacuum Clear Countdown
+    // 4. Active Full-Screen Black-Hole Mouth Vacuum Clear Countdown
     const vortexActive = state.playing && state.vortexClearTimer > 0;
     if (vortexActive) {
       state.vortexClearTimer -= safeDt;

@@ -370,6 +370,29 @@ body {
   transition: width 0.14s ease-out;
 }
 
+/* Gift heat: 3 bars, more gifts in a short time -> faster drops */
+.heat-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+.heat-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+.heat-bars i { display: block; width: 4px; border-radius: 1px; background: rgba(255, 255, 255, 0.22); transition: background 0.2s; }
+.heat-bars i:nth-child(1) { height: 4px; }
+.heat-bars i:nth-child(2) { height: 7px; }
+.heat-bars i:nth-child(3) { height: 10px; }
+.heat-row.lv0 .heat-bars i:nth-child(1),
+.heat-row.lv1 .heat-bars i:nth-child(-n + 2) { background: #25f4ee; }
+.heat-row.lv2 .heat-bars i { background: #fe2c55; }
+.heat-row.lv1 { color: #25f4ee; }
+.heat-row.lv2 { color: #ff6b85; animation: heat-pulse 0.7s ease-in-out infinite alternate; }
+@keyframes heat-pulse { from { opacity: 0.75; } to { opacity: 1; } }
+
 .energy-wrap.ready {
   border-color: rgba(255, 215, 0, 0.8);
   box-shadow: 0 0 18px rgba(255, 215, 0, 0.35);
