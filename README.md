@@ -4,8 +4,8 @@
 
 > **模拟数据说明**：页面标题为「星礼对决 · 演示直播间」，未使用任何平台官方 Logo。对手比分（标注「模拟对手」）、公屏弹幕、底部礼物按钮与「模拟观众」都是前端演示数据，不连接任何真实直播服务。
 
-- 在线 Demo：`（部署后填写 GitHub Pages 链接）`
-- 代码仓库：`（填写 Public 仓库链接）`
+- 在线 Demo：https://wangkiki913-eng.github.io/starcatcher-pk/ （需允许摄像头；无摄像头可用鼠标/空格模拟）
+- 代码仓库：https://github.com/wangkiki913-eng/starcatcher-pk
 
 ---
 
