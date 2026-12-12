@@ -347,11 +347,14 @@ body {
 .energy-label-row span:first-child {
   font-weight: 700;
   color: var(--gold);
+  white-space: nowrap;
+  margin-right: 6px;
 }
 
 .energy-label-row span:last-child {
   color: var(--text-muted);
   font-size: 8.5px;
+  white-space: nowrap;
 }
 
 .energy-track {

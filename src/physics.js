@@ -1,22 +1,24 @@
 /**
  * Pre-Allocated Object Pool Physics Engine for 1v1 Live PK Rhythm Mini-Game (星礼对决 · StarCatcher PK):
- * 1) Gift-driven orb drops: orbs ONLY spawn when viewers send gifts. Orbs are released one at
- *    a time; the more gifts arrive in a short time (gift heat), the faster they drop and the
- *    more uncaught orbs may fall at once (HEAT_LEVELS).
- * 2) Crown / head elastic collision. Each orb is counted ONCE (first contact); later bounces
- *    of the same orb are physics only and never add combo, score or charge.
- * 3) Ultimate: catch ULTIMATE_CATCHES orbs to fully charge, then open mouth
- *    (jawOpen > 0.42 held >= 0.18s) -> full-screen vortex clear (3x points).
- *    Opening the mouth before full charge does nothing.
+ * 1) Gift-driven orb drops: orbs ONLY spawn when viewers send gifts. The gift decides the orb
+ *    size: small gift (rose) -> small, fast orb that is hard to catch; big gift (rocket) -> big,
+ *    slow orb worth more points. Orbs are released one at a time; the more gifts arrive in a
+ *    short time (gift heat), the faster they drop and the more uncaught orbs may fall at once.
+ * 2) Catch = absorb: an orb that touches the crown (or the head) is caught once, then shrinks
+ *    into the crown and disappears. No bounce, no second hit.
+ * 3) Suction crown: every ULTIMATE_CATCHES caught orbs, the crown upgrades by itself into a
+ *    fan-driven suction crown for SUCTION_CONFIG.durationSec. Orbs inside its range are pulled
+ *    in and caught automatically for SUCTION_CONFIG.pointMult x points. Same action as before
+ *    (move the head), just a bigger catch range: no extra gesture to learn.
  */
 
-import { drawCrown } from './sprites.js';
+import { drawCrown, drawSuctionFan } from './sprites.js';
 
 export const MAX_PARTICLES = 300;
 export const MAX_ORBS = 45;
 export const MAX_SHOCKWAVES = 4;
 export const MAX_FLOATING_TEXTS = 24;
-// Charge needed for the ultimate = number of caught orbs (misses do not reset charge).
+// Charge needed for the suction crown = number of caught orbs (misses do not reset charge).
 export const ULTIMATE_CATCHES = 30;
 // Gift heat: every gifted orb adds 1 heat, heat decays with HEAT_DECAY_SEC.
 // More gifts in a short time -> shorter drop interval and more uncaught orbs on screen.
@@ -29,19 +31,20 @@ export const HEAT_LEVELS = [
 // Kept for reference / tests: the slowest (base) release interval and on-screen cap.
 export const DROP_INTERVAL_SEC = HEAT_LEVELS[0].intervalSec;
 export const MAX_FALLING_ORBS = HEAT_LEVELS[HEAT_LEVELS.length - 1].maxFalling;
-// A caught orb bounces off the crown, then fades out so the screen stays clean.
-const CAUGHT_ORB_LIFETIME_SEC = 1.1;
+// A caught orb shrinks into the crown within this time, then disappears.
+export const ABSORB_SEC = 0.22;
 
-export const ULTIMATE_CONFIG = {
-  jawThreshold: 0.42,
-  jawHoldSec: 0.18,
-  vortexDurationSec: 1.55,
+export const SUCTION_CONFIG = {
+  durationSec: 6,
+  pointMult: 2,
+  rangeScale: 0.42, // suction range radius = rangeScale x stage width (at least 3.5x crown radius)
 };
 
-const GIFT_PRESETS = {
-  rose: { points: 20, radius: 26, gravityScale: 0.88, count: 2 },
-  star: { points: 50, radius: 29, gravityScale: 0.95, count: 4 },
-  rocket: { points: 100, radius: 32, gravityScale: 1.02, count: 6 },
+// Gift size decides orb size: bigger gift -> bigger, slower, higher-value orb.
+export const GIFT_PRESETS = {
+  rose: { label: '小球', points: 20, radius: 15, gravityScale: 1.12, count: 2 },
+  star: { label: '中球', points: 50, radius: 24, gravityScale: 0.96, count: 4 },
+  rocket: { label: '大球', points: 120, radius: 36, gravityScale: 0.8, count: 6 },
 };
 
 const RHYTHM_LANES = [0.16, 0.3, 0.44, 0.58, 0.72, 0.86];
@@ -62,52 +65,24 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       spin: 0,
       points: 20,
       gravityScale: 1,
-      hitCooldown: 0,
-      energized: false,
+      energized: false, // true once caught: the orb is scored and shrinks into the crown
       caughtAge: 0,
     };
   }
 
   const particles = new Array(MAX_PARTICLES);
   for (let i = 0; i < MAX_PARTICLES; i++) {
-    particles[i] = {
-      active: false,
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      life: 0,
-      maxLife: 1,
-      size: 16,
-      kind: 0,
-    };
+    particles[i] = { active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 16, kind: 0 };
   }
 
   const shockwaves = new Array(MAX_SHOCKWAVES);
   for (let i = 0; i < MAX_SHOCKWAVES; i++) {
-    shockwaves[i] = {
-      active: false,
-      x: 0,
-      y: 0,
-      radius: 0,
-      maxRadius: 600,
-      alpha: 1,
-      colorKind: 0,
-    };
+    shockwaves[i] = { active: false, x: 0, y: 0, radius: 0, maxRadius: 600, alpha: 1, colorKind: 0 };
   }
 
   const floatingTexts = new Array(MAX_FLOATING_TEXTS);
   for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
-    floatingTexts[i] = {
-      active: false,
-      x: 0,
-      y: 0,
-      vy: -60,
-      life: 0,
-      maxLife: 0.9,
-      text: '',
-      color: '#FFD700',
-    };
+    floatingTexts[i] = { active: false, x: 0, y: 0, vy: -60, life: 0, maxLife: 0.9, text: '', color: '#FFD700' };
   }
 
   // Rate-limited drop dispenser (interval and on-screen cap follow the gift heat level)
@@ -124,16 +99,16 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     combo: 0,
     maxCombo: 0,
     orbsCaught: 0,
-    ultimatesUsed: 0,
-    energy: 0, // caught orbs toward the ultimate, 0..ULTIMATE_CATCHES
+    ultimatesUsed: 0, // how many times the suction crown was activated
+    energy: 0, // caught orbs toward the suction crown, 0..ULTIMATE_CATCHES
     heatLevel: 0, // index into HEAT_LEVELS
     maxFallingSeen: 0, // peak number of uncaught orbs on screen (test hook)
     hitArcFlash: 0,
-    jawHoldTimer: 0,
-    vortexClearTimer: 0,
-    vortexClearedCount: 0,
-    vortexBonusTotal: 0,
-    vortexPhase: 0,
+    suctionTimer: 0, // > 0 while the suction crown is active
+    suctionRange: 0,
+    suctionCaught: 0,
+    suctionPoints: 0,
+    fanPhase: 0,
     activeParticles: 0,
     activeOrbs: 0,
     screenFlash: 0,
@@ -162,15 +137,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       const a = Math.random() * Math.PI * 2;
       const spd = speedMin + Math.random() * (speedMax - speedMin);
       const kind = preferredKind >= 0 ? preferredKind : i % 3;
-      spawnParticle(
-        x,
-        y,
-        Math.cos(a) * spd,
-        Math.sin(a) * spd,
-        14 + Math.random() * 18,
-        0.38 + Math.random() * 0.42,
-        kind
-      );
+      spawnParticle(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 14 + Math.random() * 18, 0.38 + Math.random() * 0.42, kind);
     }
   }
 
@@ -208,17 +175,16 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
   }
 
   function spawnOrb(type, canvasW, laneNorm = null) {
-    const preset = GIFT_PRESETS[type] || GIFT_PRESETS.rose;
+    const key = type in GIFT_PRESETS ? type : 'rose';
+    const preset = GIFT_PRESETS[key];
     for (let i = 0; i < MAX_ORBS; i++) {
       const o = orbs[i];
       if (!o.active) {
         const laneX =
-          laneNorm !== null
-            ? laneNorm * canvasW
-            : RHYTHM_LANES[laneCursor++ % RHYTHM_LANES.length] * canvasW;
+          laneNorm !== null ? laneNorm * canvasW : RHYTHM_LANES[laneCursor++ % RHYTHM_LANES.length] * canvasW;
         const jitterX = (Math.random() - 0.5) * 26;
         o.active = true;
-        o.type = type in GIFT_PRESETS ? type : 'rose';
+        o.type = key;
         o.radius = preset.radius;
         o.points = preset.points;
         o.gravityScale = preset.gravityScale;
@@ -228,7 +194,6 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
         o.vy = 55 + Math.random() * 35;
         o.angle = Math.random() * Math.PI * 2;
         o.spin = (Math.random() - 0.5) * 2.8;
-        o.hitCooldown = 0;
         o.energized = false;
         o.caughtAge = 0;
         return true;
@@ -237,34 +202,29 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     return false;
   }
 
-  /** Queue the orbs of one gift; update() releases them one at a time. */
+  /** Queue the orbs of one gift (all the same size as the gift); update() releases them one at a time. */
   function triggerGiftPack(kind, canvasW, senderName = null) {
     if (!state.playing) return;
     audio.playGiftSpawn();
-    const preset = GIFT_PRESETS[kind] || GIFT_PRESETS.rose;
-    const total = preset.count;
+    const key = kind in GIFT_PRESETS ? kind : 'rose';
+    const total = GIFT_PRESETS[key].count;
     const startLane = Math.floor(Math.random() * RHYTHM_LANES.length);
-
     for (let i = 0; i < total; i++) {
-      const orbType =
-        kind === 'rocket' ? (i % 3 === 0 ? 'rocket' : i % 3 === 1 ? 'star' : 'rose') : kind;
-      dropQueue.push({
-        type: orbType,
-        canvasW,
-        laneNorm: RHYTHM_LANES[(startLane + i) % RHYTHM_LANES.length],
-      });
+      dropQueue.push({ type: key, canvasW, laneNorm: RHYTHM_LANES[(startLane + i) % RHYTHM_LANES.length] });
     }
     heat += total;
-    callbacks?.onGift?.(kind, total, senderName);
+    callbacks?.onGift?.(key, total, senderName);
   }
 
   function getQueuedDropCount() {
     return dropQueue.length;
   }
 
-  function fillEnergyMax() {
-    state.energy = ULTIMATE_CATCHES;
-    callbacks?.onEnergyReady?.();
+  function setHeatLevel(level) {
+    if (level === heatLevel) return;
+    heatLevel = level;
+    state.heatLevel = level;
+    callbacks?.onHeatChange?.(level, HEAT_LEVELS[level]);
   }
 
   function setPlaying(active) {
@@ -274,17 +234,9 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       dropCooldown = 0;
       heat = 0;
       setHeatLevel(0);
-      state.jawHoldTimer = 0;
-      state.vortexClearTimer = 0;
+      state.suctionTimer = 0;
       for (let i = 0; i < MAX_ORBS; i++) orbs[i].active = false;
     }
-  }
-
-  function setHeatLevel(level) {
-    if (level === heatLevel) return;
-    heatLevel = level;
-    state.heatLevel = level;
-    callbacks?.onHeatChange?.(level, HEAT_LEVELS[level]);
   }
 
   function resetMatch() {
@@ -304,125 +256,86 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     state.ultimatesUsed = 0;
     state.energy = 0;
     state.hitArcFlash = 0;
-    state.jawHoldTimer = 0;
-    state.vortexClearTimer = 0;
-    state.vortexClearedCount = 0;
-    state.vortexBonusTotal = 0;
+    state.suctionTimer = 0;
+    state.suctionCaught = 0;
+    state.suctionPoints = 0;
     state.screenFlash = 0;
     state.activeOrbs = 0;
     state.activeParticles = 0;
   }
 
-  function collideOrbWithCircle(o, cx, cy, cr, headVx, headVy, isCrown) {
+  // Pending suction start: set when the charge fills during a frame, applied once per frame.
+  let suctionPending = false;
+
+  function startSuction(crownX, crownY, crownRadius, canvasW, canvasH) {
+    suctionPending = false;
+    state.energy = 0;
+    state.suctionTimer = SUCTION_CONFIG.durationSec;
+    state.suctionRange = Math.max(canvasW * SUCTION_CONFIG.rangeScale, crownRadius * 3.5);
+    state.suctionCaught = 0;
+    state.suctionPoints = 0;
+    state.ultimatesUsed += 1;
+    state.screenFlash = 1;
+    spawnShockwave(crownX, crownY, Math.max(canvasW, canvasH) * 0.8, 2);
+    spawnBurst(crownX, crownY, 30, 140, 420, 0);
+    spawnFloatingText(crownX, crownY - 40, '🌀 吸力皇冠!', '#25F4EE');
+    audio.playSupernova();
+    callbacks?.onUltimateStart?.(SUCTION_CONFIG.durationSec);
+    callbacks?.onScore?.(state.score, state.combo, state.energy);
+  }
+
+  function finishSuction() {
+    state.suctionTimer = 0;
+    callbacks?.onUltimateFinish?.(state.suctionPoints, state.suctionCaught, state.score, state.combo);
+    callbacks?.onScore?.(state.score, state.combo, state.energy);
+  }
+
+  /** Debug shortcut (?debug=1): fill the charge, the crown upgrades on the next frame. */
+  function fillEnergyMax() {
+    if (state.suctionTimer > 0) return;
+    state.energy = ULTIMATE_CATCHES;
+    suctionPending = true;
+  }
+
+  /** Catch an orb once: score it, charge the crown, then let it shrink into the crown. */
+  function catchOrb(o, x, y, bySuction) {
+    o.energized = true;
+    o.caughtAge = 0;
+    o.vx = 0;
+    o.vy = 0;
+    state.orbsCaught += 1;
+    state.combo += 1;
+    state.hitArcFlash = 1.0;
+    if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+    const mult = (1 + Math.min(state.combo - 1, 12) * 0.25) * (bySuction ? SUCTION_CONFIG.pointMult : 1);
+    const gained = Math.round(o.points * mult);
+    state.score += gained;
+
+    if (bySuction) {
+      state.suctionCaught += 1;
+      state.suctionPoints += gained;
+      spawnBurst(x, y, 10, 80, 240, 0);
+      spawnFloatingText(x, y - 14, `🌀+${gained}`, '#25F4EE');
+      audio.playVortexSwallow();
+    } else {
+      // Charge only outside the suction phase; a full charge upgrades the crown automatically.
+      if (state.suctionTimer <= 0) {
+        state.energy = Math.min(ULTIMATE_CATCHES, state.energy + 1);
+        if (state.energy >= ULTIMATE_CATCHES) suctionPending = true;
+      }
+      spawnBurst(x, y, o.radius > 30 ? 18 : 12, 90, 280, 2);
+      spawnFloatingText(x, y - 12, `+${gained}`, '#FFD700');
+      audio.playBounce(state.combo);
+    }
+    callbacks?.onScore?.(state.score, state.combo, state.energy);
+  }
+
+  function touches(o, cx, cy, cr) {
     const dx = o.x - cx;
     const dy = o.y - cy;
     const minDist = o.radius + cr;
-    const distSq = dx * dx + dy * dy;
-    if (distSq >= minDist * minDist || distSq < 0.0001) return false;
-
-    const dist = Math.sqrt(distSq);
-    const nx = dx / dist;
-    const ny = dy / dist;
-
-    const overlap = minDist - dist + 1.5;
-    o.x += nx * overlap;
-    o.y += ny * overlap;
-
-    const rvx = o.vx - headVx * 0.45;
-    const rvy = o.vy - headVy * 0.45;
-    const velAlongNormal = rvx * nx + rvy * ny;
-
-    if (velAlongNormal < 0) {
-      const restitution = isCrown ? 0.88 : 0.78;
-      const impulse = -(1 + restitution) * velAlongNormal;
-      o.vx += impulse * nx + headVx * 0.45;
-      o.vy += impulse * ny + headVy * 0.45;
-    }
-
-    if (ny < 0.25) {
-      o.vy = Math.min(o.vy, -295 - Math.random() * 75);
-    }
-    o.spin += nx * 3.5;
-
-    // Count each orb only on its FIRST contact (re-bounces are physics only)
-    if (!o.energized) {
-      o.energized = true;
-      o.caughtAge = 0;
-      state.orbsCaught += 1;
-      state.combo += 1;
-      state.hitArcFlash = 1.0;
-      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-
-      const wasReady = state.energy >= ULTIMATE_CATCHES;
-      if (!wasReady && state.vortexClearTimer <= 0) {
-        state.energy = Math.min(ULTIMATE_CATCHES, state.energy + 1);
-      }
-
-      const mult = 1 + Math.min(state.combo - 1, 12) * 0.25;
-      const gained = Math.round(o.points * mult);
-      state.score += gained;
-
-      const contactX = cx + nx * cr;
-      const contactY = cy + ny * cr;
-      spawnBurst(contactX, contactY, isCrown ? 16 : 10, 90, 280, isCrown ? 2 : 0);
-      spawnFloatingText(contactX, contactY - 12, `+${gained}`, isCrown ? '#FFD700' : '#25F4EE');
-      audio.playBounce(state.combo);
-      callbacks?.onScore?.(state.score, state.combo, state.energy);
-
-      if (!wasReady && state.energy >= ULTIMATE_CATCHES) {
-        callbacks?.onEnergyReady?.();
-      }
-    }
-    return true;
-  }
-
-  function startMouthVacuumClear(mouthX, mouthY, canvasW, canvasH) {
-    state.energy = 0;
-    state.jawHoldTimer = 0;
-    state.vortexClearTimer = ULTIMATE_CONFIG.vortexDurationSec;
-    state.vortexClearedCount = 0;
-    state.vortexBonusTotal = 180;
-    state.score += 180;
-    state.ultimatesUsed += 1;
-    state.screenFlash = 1;
-
-    spawnShockwave(mouthX, mouthY, Math.max(canvasW, canvasH) * 0.95, 2);
-    spawnShockwave(mouthX, mouthY, Math.max(canvasW, canvasH) * 0.72, 0);
-    spawnBurst(mouthX, mouthY, 36, 160, 480, 0);
-    spawnFloatingText(mouthX, mouthY - 26, '🌀 张嘴黑洞吸屏!', '#25F4EE');
-    audio.playSupernova();
-    callbacks?.onUltimateStart?.();
-    callbacks?.onScore?.(state.score, state.combo, 0);
-  }
-
-  function finishMouthVacuumClear(mouthX, mouthY) {
-    // Detonate any straggler orbs still flying in so the screen is 100% cleared
-    for (let i = 0; i < MAX_ORBS; i++) {
-      const o = orbs[i];
-      if (!o.active) continue;
-      if (o.energized) {
-        // Already scored on its first crown contact: clear it without scoring again.
-        o.active = false;
-        continue;
-      }
-      state.vortexClearedCount += 1;
-      const orbBonus = o.points * 3;
-      state.vortexBonusTotal += orbBonus;
-      state.score += orbBonus;
-      state.combo += 1;
-      state.orbsCaught += 1;
-      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-      spawnBurst(o.x, o.y, 14, 110, 340, 2);
-      spawnFloatingText(o.x, o.y, `💥+${orbBonus}`, '#FFD700');
-      o.active = false;
-    }
-    callbacks?.onUltimateFinish?.(
-      state.vortexBonusTotal,
-      state.vortexClearedCount,
-      state.score,
-      state.combo
-    );
-    callbacks?.onScore?.(state.score, state.combo, state.energy);
+    return dx * dx + dy * dy < minDist * minDist;
   }
 
   function update(dt, canvasW, canvasH, trackerState) {
@@ -430,9 +343,11 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     elapsed += safeDt;
     state.screenFlash = Math.max(0, state.screenFlash - safeDt * 2.8);
     state.hitArcFlash = Math.max(0, state.hitArcFlash - safeDt * 3.6);
-    state.vortexPhase += safeDt * 8.5;
 
     const faceActive = trackerState.faceDetected;
+    const cx = trackerState.crownX;
+    const cy = trackerState.crownY;
+    const cr = trackerState.crownRadius;
 
     // 1. Gift heat: decays over time; level up at once, level down with a small margin
     //    (hysteresis) so the drop rate does not flicker between two levels.
@@ -464,32 +379,18 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     }
     if (falling > state.maxFallingSeen) state.maxFallingSeen = falling;
 
-    // 3. Ultimate gate: full charge (ULTIMATE_CATCHES caught orbs) AND jawOpen > 0.42 held >= 0.18s
-    if (state.playing && faceActive && state.vortexClearTimer <= 0) {
-      if (state.energy >= ULTIMATE_CATCHES && trackerState.jawOpen > ULTIMATE_CONFIG.jawThreshold) {
-        state.jawHoldTimer += safeDt;
-        if (state.jawHoldTimer >= ULTIMATE_CONFIG.jawHoldSec) {
-          startMouthVacuumClear(trackerState.mouthX, trackerState.mouthY, canvasW, canvasH);
-        }
-      } else {
-        state.jawHoldTimer = Math.max(0, state.jawHoldTimer - safeDt * 3.0);
-      }
-    } else if (!faceActive || !state.playing) {
-      state.jawHoldTimer = 0;
+    // 3. Suction crown: starts by itself once the charge is full; runs for durationSec.
+    if (state.playing && suctionPending && state.suctionTimer <= 0) {
+      startSuction(cx, cy, cr, canvasW, canvasH);
     }
-
-    // 4. Active Full-Screen Black-Hole Mouth Vacuum Clear Countdown
-    const vortexActive = state.playing && state.vortexClearTimer > 0;
-    if (vortexActive) {
-      state.vortexClearTimer -= safeDt;
-      if (state.vortexClearTimer <= 0) {
-        state.vortexClearTimer = 0;
-        finishMouthVacuumClear(trackerState.mouthX, trackerState.mouthY);
-      }
+    const suctionActive = state.playing && state.suctionTimer > 0;
+    if (suctionActive) {
+      state.fanPhase += safeDt * 22;
+      state.suctionTimer -= safeDt;
+      if (state.suctionTimer <= 0) finishSuction();
     }
 
     const gravity = 330;
-    const vortexSwallowDist = 44;
     let activeOrbCount = 0;
 
     for (let i = 0; i < MAX_ORBS; i++) {
@@ -497,65 +398,45 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       if (!o.active) continue;
       activeOrbCount += 1;
 
-      if (o.hitCooldown > 0) o.hitCooldown -= safeDt;
-
-      // Caught orbs fade out shortly after their bounce
-      if (o.energized && !vortexActive) {
+      // Caught orbs shrink into the crown, then disappear (no bounce, never scored again)
+      if (o.energized) {
         o.caughtAge += safeDt;
-        if (o.caughtAge >= CAUGHT_ORB_LIFETIME_SEC) {
-          spawnBurst(o.x, o.y, 6, 40, 140, 2);
+        const k = 1 - Math.exp(-28 * safeDt);
+        o.x += (cx - o.x) * k;
+        o.y += (cy - o.y) * k;
+        o.angle += o.spin * 3 * safeDt;
+        if (o.caughtAge >= ABSORB_SEC) {
           o.active = false;
           activeOrbCount -= 1;
-          continue;
         }
+        continue;
       }
 
-      if (vortexActive && faceActive) {
-        // FULL-SCREEN BLACK-HOLE VACUUM SUCTION into host's mouth!
-        const dx = trackerState.mouthX - o.x;
-        const dy = trackerState.mouthY - o.y;
+      o.vy += gravity * o.gravityScale * safeDt;
+
+      // Suction: orbs inside the range are pulled toward the crown with a slight swirl
+      let inSuction = false;
+      if (suctionActive && faceActive) {
+        const dx = cx - o.x;
+        const dy = cy - o.y;
         const dist = Math.hypot(dx, dy);
-
-        if (dist < vortexSwallowDist) {
-          o.active = false;
-          activeOrbCount -= 1;
-          // An orb already caught by the crown was scored once; swallowing it adds nothing.
-          if (o.energized) continue;
-          state.vortexClearedCount += 1;
-          state.orbsCaught += 1;
-          state.combo += 1;
-          if (state.combo > state.maxCombo) state.maxCombo = state.combo;
-          const gained = o.points * 3;
-          state.vortexBonusTotal += gained;
-          state.score += gained;
-
-          spawnBurst(trackerState.mouthX, trackerState.mouthY, 16, 100, 320, 0);
-          spawnFloatingText(trackerState.mouthX, trackerState.mouthY - 18, `🌀+${gained}`, '#25F4EE');
-          audio.playVortexSwallow();
-          callbacks?.onScore?.(state.score, state.combo, state.energy);
-          continue;
-        }
-
-        if (dist > 1) {
+        if (dist < state.suctionRange && dist > 1) {
+          inSuction = true;
           const nx = dx / dist;
           const ny = dy / dist;
-          const pullAccel = 2600 + (600 / Math.max(dist, 50)) * 220;
-          const swirlAccel = 920;
-          o.vx += (nx * pullAccel - ny * swirlAccel) * safeDt;
-          o.vy += (ny * pullAccel + nx * swirlAccel) * safeDt;
-          o.vx *= 0.94;
-          o.vy *= 0.94;
+          const pull = 2400 + (1 - dist / state.suctionRange) * 2600;
+          o.vx += (nx * pull - ny * 520) * safeDt;
+          o.vy += (ny * pull + nx * 520) * safeDt;
+          o.vx *= 0.93;
+          o.vy *= 0.93;
         }
-      } else {
-        // Standard rhythm drop gravity
-        o.vy += gravity * o.gravityScale * safeDt;
       }
 
       o.x += o.vx * safeDt;
       o.y += o.vy * safeDt;
       o.angle += o.spin * safeDt;
 
-      // Soft side wall bounce
+      // Soft side walls
       if (o.x - o.radius < 8) {
         o.x = 8 + o.radius;
         o.vx = Math.abs(o.vx) * 0.78;
@@ -564,42 +445,27 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
         o.vx = -Math.abs(o.vx) * 0.78;
       }
 
-      // Crown & Face Rigid-Body Elastic Collision (when not in black-hole clear)
-      if (state.playing && faceActive && !vortexActive) {
-        const hitCrown = collideOrbWithCircle(
-          o,
-          trackerState.crownX,
-          trackerState.crownY,
-          trackerState.crownRadius,
-          trackerState.headVx,
-          trackerState.headVy,
-          true
-        );
-        if (!hitCrown) {
-          collideOrbWithCircle(
-            o,
-            trackerState.faceX,
-            trackerState.faceY,
-            trackerState.faceRadius,
-            trackerState.headVx,
-            trackerState.headVy,
-            false
-          );
+      // Catch: touching the crown (or the head) catches the orb once
+      if (state.playing && faceActive) {
+        const crownHit = touches(o, cx, cy, inSuction ? cr * 1.25 : cr);
+        if (crownHit || touches(o, trackerState.faceX, trackerState.faceY, trackerState.faceRadius)) {
+          catchOrb(o, o.x, o.y, inSuction);
+          continue;
         }
       }
 
-      // Despawn below stage
+      // Missed: below the stage
       if (o.y - o.radius > canvasH + 30) {
         o.active = false;
         activeOrbCount -= 1;
-        if (!o.energized && state.combo > 0) {
+        if (state.combo > 0) {
           state.combo = 0;
           callbacks?.onScore?.(state.score, state.combo, state.energy);
         }
       }
     }
 
-    // Update particles
+    // Particles
     let activeParticleCount = 0;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = particles[i];
@@ -616,7 +482,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       p.y += p.vy * safeDt;
     }
 
-    // Update shockwaves
+    // Shockwaves
     for (let i = 0; i < MAX_SHOCKWAVES; i++) {
       const sw = shockwaves[i];
       if (!sw.active) continue;
@@ -625,7 +491,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       if (sw.radius >= sw.maxRadius) sw.active = false;
     }
 
-    // Update floating score texts
+    // Floating score texts
     for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
       const ft = floatingTexts[i];
       if (!ft.active) continue;
@@ -641,81 +507,76 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     state.activeParticles = activeParticleCount;
   }
 
-  function render(ctx, canvasW, canvasH, trackerState) {
-    const faceActive = trackerState.faceDetected;
-    const vortexActive = state.playing && state.vortexClearTimer > 0;
-    const ultimateReady = state.energy >= ULTIMATE_CATCHES;
-
-    // 1. Crown on top of the head (the catch surface)
-    if (faceActive) {
-      drawCrown(
-        ctx,
-        sprites,
-        trackerState.crownX,
-        trackerState.crownY,
-        trackerState.crownRadius,
-        trackerState.headRoll,
-        state.hitArcFlash,
-        ultimateReady,
-        elapsed
-      );
-
-      // Black-Hole Cyan-Pink Swirling Mouth Vortex during Ultimate Clear
-      if (vortexActive) {
-        ctx.save();
-        ctx.translate(trackerState.mouthX, trackerState.mouthY);
-        ctx.globalCompositeOperation = 'lighter';
-
-        const pulse = 1 + Math.sin(state.vortexPhase * 2.4) * 0.14;
-        const rOuter = 66 * pulse;
-
-        ctx.rotate(state.vortexPhase);
-        ctx.strokeStyle = 'rgba(37, 244, 238, 0.92)';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, rOuter, 0, Math.PI * 1.45);
-        ctx.stroke();
-
-        ctx.rotate(-state.vortexPhase * 1.8);
-        ctx.strokeStyle = 'rgba(254, 44, 85, 0.9)';
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.arc(0, 0, rOuter * 0.66, 0.4, Math.PI * 1.65);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
-        ctx.lineWidth = 1.6;
-        for (let arm = 0; arm < 4; arm++) {
-          const a = (arm * Math.PI) / 2 + state.vortexPhase * 0.6;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 10);
-          ctx.quadraticCurveTo(
-            Math.cos(a + 0.6) * rOuter * 0.85,
-            Math.sin(a + 0.6) * rOuter * 0.85,
-            Math.cos(a + 1.1) * rOuter * 1.45,
-            Math.sin(a + 1.1) * rOuter * 1.45
-          );
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
-
-    // 2. Active Gift Orbs
+  function drawOrbs(ctx, caughtOnes) {
     for (let i = 0; i < MAX_ORBS; i++) {
       const o = orbs[i];
-      if (!o.active) continue;
+      if (!o.active || o.energized !== caughtOnes) continue;
       const sprite = sprites[o.type] || sprites.rose;
-      const drawSize = o.radius * 3.12;
+      let drawSize = o.radius * 3.12;
       ctx.save();
-      if (o.energized) ctx.globalAlpha = Math.max(0, 1 - o.caughtAge / CAUGHT_ORB_LIFETIME_SEC);
+      if (o.energized) {
+        const t = Math.min(1, o.caughtAge / ABSORB_SEC);
+        drawSize *= 1 - 0.85 * t;
+        ctx.globalAlpha = 1 - t * 0.7;
+      }
       ctx.translate(o.x, o.y);
       ctx.rotate(o.angle);
       ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
       ctx.restore();
     }
+  }
 
-    // 3. Additive Particles
+  function render(ctx, canvasW, canvasH, trackerState) {
+    const faceActive = trackerState.faceDetected;
+    const suctionActive = state.playing && state.suctionTimer > 0;
+    const cx = trackerState.crownX;
+    const cy = trackerState.crownY;
+
+    // 1. Suction range: a soft disc with rings flowing inward toward the crown
+    if (faceActive && suctionActive) {
+      const R = state.suctionRange;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R);
+      g.addColorStop(0, 'rgba(37, 244, 238, 0.16)');
+      g.addColorStop(1, 'rgba(37, 244, 238, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(37, 244, 238, 0.55)';
+      ctx.setLineDash([8, 10]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let k = 0; k < 3; k++) {
+        const t = 1 - ((elapsed * 0.9 + k / 3) % 1);
+        ctx.globalAlpha = 0.5 * (1 - t) + 0.1;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(4, R * t), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. Caught orbs shrink into the crown: drawn under it so they look absorbed
+    drawOrbs(ctx, true);
+
+    // 3. Crown on top of the head (the catch surface); with a spinning fan while suction is on
+    if (faceActive) {
+      drawCrown(ctx, sprites, cx, cy, trackerState.crownRadius, trackerState.headRoll, state.hitArcFlash, suctionActive, elapsed);
+      if (suctionActive) {
+        drawSuctionFan(ctx, cx, cy, trackerState.crownRadius, trackerState.headRoll, state.fanPhase, state.suctionTimer / SUCTION_CONFIG.durationSec);
+      }
+    }
+
+    // 4. Falling gift orbs
+    drawOrbs(ctx, false);
+
+    // 5. Additive particles
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -728,7 +589,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       ctx.drawImage(sp, p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
     }
 
-    // 4. Full-Screen Shockwaves
+    // 6. Shockwaves
     for (let i = 0; i < MAX_SHOCKWAVES; i++) {
       const sw = shockwaves[i];
       if (!sw.active) continue;
@@ -741,7 +602,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     }
     ctx.restore();
 
-    // 5. Screen flash on Ultimate start
+    // 7. Screen flash when the crown upgrades
     if (state.screenFlash > 0.01) {
       ctx.save();
       ctx.fillStyle = `rgba(37, 244, 238, ${state.screenFlash * 0.18})`;
@@ -749,7 +610,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
       ctx.restore();
     }
 
-    // 6. Floating score popups
+    // 8. Floating score popups
     for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
       const ft = floatingTexts[i];
       if (!ft.active) continue;

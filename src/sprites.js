@@ -180,9 +180,9 @@ export function createSprites() {
 /**
  * Crown drawn on top of the host's head (pre-rendered sprite, no per-frame shadowBlur).
  * - Base sits on the head top; rotates with head roll.
- * - Bounces and flashes on every catch; pulses a cyan-pink glow when the ultimate is charged.
+ * - Pops and flashes on every catch; pulses a cyan-pink glow while it is a suction crown.
  */
-export function drawCrown(ctx, sprites, x, y, radius, roll, hitFlash, chargeReady, timeSec) {
+export function drawCrown(ctx, sprites, x, y, radius, roll, hitFlash, suctionOn, timeSec) {
   const sprite = sprites.crown;
   const pop = 1 + hitFlash * 0.12;
   const w = radius * 2.7 * pop;
@@ -193,7 +193,7 @@ export function drawCrown(ctx, sprites, x, y, radius, roll, hitFlash, chargeRead
   ctx.translate(x, y + radius * 0.25 + bob);
   ctx.rotate(roll);
 
-  if (chargeReady) {
+  if (suctionOn) {
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 7);
     const g = sprites.sparkPink;
     const gs = w * (1.25 + pulse * 0.2);
@@ -213,5 +213,59 @@ export function drawCrown(ctx, sprites, x, y, radius, roll, hitFlash, chargeRead
     ctx.globalAlpha = hitFlash;
     ctx.drawImage(sprites.sparkGold, -cSz * 0.5, -h * 0.62 - cSz * 0.5, cSz, cSz);
   }
+  ctx.restore();
+}
+
+/**
+ * Fan on the front of the crown while the suction crown is active.
+ * `left` (1 -> 0) is the remaining share of the suction time, shown as a ring around the fan.
+ */
+export function drawSuctionFan(ctx, x, y, radius, roll, phase, left) {
+  const w = radius * 2.7;
+  const h = w * (160 / 260);
+  const r = radius * 0.5;
+  ctx.save();
+  ctx.translate(x, y + radius * 0.25);
+  ctx.rotate(roll);
+  ctx.translate(0, -h * 0.36);
+
+  // housing
+  ctx.fillStyle = 'rgba(10, 14, 30, 0.82)';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.stroke();
+
+  // remaining time ring
+  ctx.strokeStyle = '#25F4EE';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, left));
+  ctx.stroke();
+
+  // blades
+  ctx.save();
+  ctx.rotate(phase);
+  for (let b = 0; b < 4; b++) {
+    ctx.rotate(Math.PI / 2);
+    const grad = ctx.createLinearGradient(0, 0, r, 0);
+    grad.addColorStop(0, '#FFD700');
+    grad.addColorStop(1, '#25F4EE');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(r * 0.55, -r * 0.5, r * 0.98, -r * 0.12);
+    ctx.quadraticCurveTo(r * 0.6, r * 0.12, 0, 0);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // hub
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }

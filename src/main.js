@@ -4,8 +4,9 @@ import { createSprites } from './sprites.js';
 import {
   createPhysicsEngine,
   MAX_PARTICLES,
-  ULTIMATE_CONFIG,
+  SUCTION_CONFIG,
   ULTIMATE_CATCHES,
+  GIFT_PRESETS,
 } from './physics.js';
 import { createFaceTracker, computeCoverTransform } from './tracker.js';
 
@@ -42,9 +43,6 @@ const hudFps = document.getElementById('hud-fps');
 const hudInfer = document.getElementById('hud-infer');
 const hudPool = document.getElementById('hud-pool');
 const hudFace = document.getElementById('hud-face');
-const barJaw = document.getElementById('bar-jaw');
-const valJaw = document.getElementById('val-jaw');
-const threshJaw = document.getElementById('thresh-jaw');
 const roiUltStatusEl = document.getElementById('roi-ult-status');
 
 // Danmaku & Bottom Controls
@@ -71,8 +69,6 @@ const resCaughtEl = document.getElementById('res-caught');
 const resUltsEl = document.getElementById('res-ults');
 const btnPkRematch = document.getElementById('btn-pk-rematch');
 const btnPkReviewGuide = document.getElementById('btn-pk-review-guide');
-
-threshJaw.style.left = `${Math.round(ULTIMATE_CONFIG.jawThreshold * 100)}%`;
 
 // Stage & PK Match State Machine: 'setup' | 'tutorial' | 'countdown' | 'playing' | 'finished'
 let stageW = 405;
@@ -128,18 +124,24 @@ function updatePkBarUI() {
   pkBarMyEl.style.width = `${pct.toFixed(1)}%`;
 }
 
+function updateEnergyUI(energy) {
+  const left = physics.state.suctionTimer;
+  if (left > 0) {
+    // Suction crown running: the bar shows the remaining time
+    energyWrapEl.classList.add('ready');
+    energyFillEl.style.width = `${Math.round((left / SUCTION_CONFIG.durationSec) * 100)}%`;
+    energyPctEl.textContent = `剩 ${left.toFixed(1)}s · ${SUCTION_CONFIG.pointMult} 倍分`;
+    return;
+  }
+  const caught = Math.min(ULTIMATE_CATCHES, Math.round(energy));
+  energyWrapEl.classList.remove('ready');
+  energyFillEl.style.width = `${Math.round((caught / ULTIMATE_CATCHES) * 100)}%`;
+  energyPctEl.textContent = `接球 ${caught}/${ULTIMATE_CATCHES} · 满了自动升级`;
+}
+
 function updateScoreUI(score, combo, energy) {
   scoreValEl.textContent = score.toLocaleString('en-US');
-  const caught = Math.min(ULTIMATE_CATCHES, Math.round(energy));
-  energyFillEl.style.width = `${Math.round((caught / ULTIMATE_CATCHES) * 100)}%`;
-
-  if (caught >= ULTIMATE_CATCHES) {
-    energyWrapEl.classList.add('ready');
-    energyPctEl.textContent = '大招就绪 · 张大嘴巴清屏!';
-  } else {
-    energyWrapEl.classList.remove('ready');
-    energyPctEl.textContent = `接球 ${caught} / ${ULTIMATE_CATCHES} · 满了张嘴清屏`;
-  }
+  updateEnergyUI(energy);
 
   if (combo >= 2) {
     comboMiniEl.classList.remove('hidden');
@@ -172,18 +174,14 @@ const physics = createPhysicsEngine({
         pushDanmaku(u, `PK 手感拉满！达成 ${combo} 连击 🔥`, true);
       }
     },
-    onEnergyReady() {
-      updateScoreUI(physics.state.score, physics.state.combo, ULTIMATE_CATCHES);
-      pushDanmaku('大招就绪', `🌀 已接满 ${ULTIMATE_CATCHES} 球！快张大嘴巴全屏吸球反杀！`, true);
-    },
     onGift(kind, count, senderName) {
       const u = senderName || DANMAKU_USERS[Math.floor(Math.random() * DANMAKU_USERS.length)];
       const label =
         kind === 'rose'
-          ? `送出 🌹 玫瑰 → 掉落 ${count} 颗礼球`
+          ? `送出 🌹 玫瑰 → 掉落 ${count} 颗小球（小球难接）`
           : kind === 'star'
-            ? `送出 ✨ 星币雨 → 掉落 ${count} 颗礼球`
-            : `送出 🚀 火箭风暴 → 掉落 ${count} 颗礼球！`;
+            ? `送出 ✨ 星币 → 掉落 ${count} 颗中球`
+            : `送出 🚀 火箭 → 掉落 ${count} 颗大球（好接、分高）！`;
       pushDanmaku(u, label, kind === 'rocket');
     },
     onHeatChange(level, info) {
@@ -193,16 +191,17 @@ const physics = createPhysicsEngine({
         pushDanmaku('🔥 礼物雨', '全场在刷礼！掉球加速，同屏球变多', true);
       }
     },
-    onUltimateStart() {
+    onUltimateStart(durationSec) {
       supernovaBannerEl.classList.remove('hidden');
       clearTimeout(ultBannerTimer);
       ultBannerTimer = setTimeout(() => {
         supernovaBannerEl.classList.add('hidden');
       }, 1700);
+      pushDanmaku('🌀 吸力皇冠', `已接满 ${ULTIMATE_CATCHES} 球，皇冠升级 ${durationSec} 秒：范围内的球自动吸入，${SUCTION_CONFIG.pointMult} 倍分！`, true);
     },
-    onUltimateFinish(bonus, cleared, score, combo) {
+    onUltimateFinish(points, caught, score, combo) {
       updateScoreUI(score, combo, physics.state.energy);
-      pushDanmaku('🌀 张嘴吸屏清场', `吸入引爆 ${cleared} 颗礼球 +${bonus} PK 积分！`, true);
+      pushDanmaku('🌀 吸力皇冠结束', `吸入 ${caught} 颗礼球，+${points} PK 积分`, true);
     },
   },
 });
@@ -260,7 +259,7 @@ function startPkMatch() {
   rushTimer = 10 + Math.random() * 4;
   rushPending.length = 0;
   physics.setPlaying(true);
-  pushDanmaku('PK 裁判', '⚔️ 60 秒 1v1 PK 正式开始！观众送礼掉球，用头接球连击！', true);
+  pushDanmaku('PK 裁判', '⚔️ 60 秒 1v1 PK 正式开始！观众送礼掉球，用头接球连击！大礼物掉大球更好接', true);
   if (simFanOn) {
     physics.triggerGiftPack('rose', stageW, 'Kiki✨');
   }
@@ -362,18 +361,10 @@ function renderStageBackground() {
       ctx.arc(ts.faceX + 16, ts.browY + 12, 4, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = ts.jawOpen > ULTIMATE_CONFIG.jawThreshold ? '#25F4EE' : 'rgba(255,255,255,0.6)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(
-        ts.mouthX,
-        ts.mouthY,
-        14,
-        ts.jawOpen > ULTIMATE_CONFIG.jawThreshold ? 13 : 3,
-        0,
-        0,
-        Math.PI * 2
-      );
+      ctx.ellipse(ts.mouthX, ts.mouthY, 14, 3, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -471,18 +462,11 @@ function loop(nowMs) {
       hudFace.textContent = 'STANDBY';
     }
 
-    barJaw.style.width = `${Math.min(100, Math.round(trackerState.jawOpen * 100))}%`;
-    valJaw.textContent = trackerState.jawOpen.toFixed(2);
-
-    if (physics.state.vortexClearTimer > 0) {
-      roiUltStatusEl.textContent = `🌀 黑洞吸屏中 (${physics.state.vortexClearTimer.toFixed(1)}s)`;
-    } else if (physics.state.energy >= ULTIMATE_CATCHES) {
-      roiUltStatusEl.textContent =
-        physics.state.jawHoldTimer > 0.02
-          ? `张嘴蓄力 ${physics.state.jawHoldTimer.toFixed(2)}s / ${ULTIMATE_CONFIG.jawHoldSec}s`
-          : `⚡ ${ULTIMATE_CATCHES}/${ULTIMATE_CATCHES} 大招就绪！张大嘴巴清屏`;
+    if (physics.state.suctionTimer > 0) {
+      roiUltStatusEl.textContent = `🌀 吸力皇冠生效中 (${physics.state.suctionTimer.toFixed(1)}s) · 已吸入 ${physics.state.suctionCaught} 球`;
+      updateEnergyUI(physics.state.energy);
     } else {
-      roiUltStatusEl.textContent = `大招充能 ${physics.state.energy}/${ULTIMATE_CATCHES}（未满时张嘴无效 · 阈值 ${ULTIMATE_CONFIG.jawThreshold}）`;
+      roiUltStatusEl.textContent = `吸力皇冠充能 ${physics.state.energy}/${ULTIMATE_CATCHES}（接满自动升级）`;
     }
 
     if (gamePhase === 'playing') {
@@ -520,7 +504,12 @@ btnModeSwitch.addEventListener('click', () => {
   startModalEl.classList.remove('hidden');
 });
 
+// Gift buttons show what each gift drops (bigger gift -> bigger, easier, higher-value orbs)
+const GIFT_NAMES = { rose: '玫瑰', star: '星币', rocket: '火箭' };
 document.querySelectorAll('.gift-btn[data-gift]').forEach((btn) => {
+  const preset = GIFT_PRESETS[btn.dataset.gift];
+  const textEl = btn.querySelector('.g-text');
+  if (preset && textEl) textEl.textContent = `${GIFT_NAMES[btn.dataset.gift]} ${preset.count}${preset.label}`;
   btn.addEventListener('click', () => {
     audio.unlock();
     if (gamePhase !== 'playing') {
@@ -592,8 +581,7 @@ btnStartSim.addEventListener('click', () => {
   openTutorial();
 });
 
-// Simulation mode pointer & keyboard controls (Mouse = move head/crown, Space / Left-Click = open mouth;
-// opening the mouth only fires the ultimate once ULTIMATE_CATCHES orbs are caught)
+// Simulation mode: the mouse moves the head/crown (the only action in the game)
 canvas.addEventListener('pointermove', (e) => {
   if (tracker.getMode() !== 'sim') return;
   const rect = canvas.getBoundingClientRect();
@@ -604,25 +592,6 @@ canvas.addEventListener('pointerdown', (e) => {
   if (tracker.getMode() !== 'sim' || gamePhase !== 'playing') return;
   const rect = canvas.getBoundingClientRect();
   tracker.setSimPointer((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
-  tracker.setSimJaw(true);
-});
-
-window.addEventListener('pointerup', () => {
-  if (tracker.getMode() === 'sim') tracker.setSimJaw(false);
-});
-
-window.addEventListener('keydown', (e) => {
-  if (tracker.getMode() !== 'sim') return;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    tracker.setSimJaw(true);
-  }
-});
-
-window.addEventListener('keyup', (e) => {
-  if (tracker.getMode() === 'sim' && e.code === 'Space') {
-    tracker.setSimJaw(false);
-  }
 });
 
 pushDanmaku('演示系统', '欢迎来到《星礼对决 · 1v1 主播 PK》演示直播间（对手与送礼为演示模拟数据）✨', true);
