@@ -137,7 +137,7 @@
             <div class="modal-badge">Part 3 · 主播 1v1 PK 音游 WebAR 原型</div>
             <h1>星礼对决<br /><span>StarCatcher PK</span></h1>
             <p class="modal-desc">
-              围绕直播间真实 <strong>1v1 主播 PK 赛</strong> 打造：观众送礼掉落礼球（礼物越大球越大），主播戴着 AR 皇冠用头接球，接满 30 球皇冠升级成吸力皇冠！
+              围绕直播间真实 <strong>1v1 主播 PK 赛</strong> 打造：观众送礼掉落礼球（礼物越大球越大），主播戴着 AR 皇冠用头接球，连续接住 30 球，皇冠升级成吸力皇冠！
             </p>
             <div class="modal-actions">
               <button class="primary-btn" id="btn-start-cam">🎥 开启摄像头进入玩法说明</button>
@@ -158,20 +158,20 @@
                 <div class="sr-icon">🎯</div>
                 <div class="sr-text">
                   <strong>1. 用头接球打连击</strong>
-                  <p>观众送礼后礼球一个一个落下，<b>礼物越大球越大</b>：玫瑰是难接的小球，火箭是好接、分高的大球。左右移头用头顶<b>皇冠</b>接球，碰到就收进皇冠，叠 <b>COMBO</b>，60 秒内总分更高获胜！</p>
+                  <p>观众送礼后礼球一个一个落下，<b>礼物越大球越大</b>：玫瑰是难接的小球，火箭是好接、分高的大球。左右移头，用头顶<b>皇冠</b>从球的下方接住它（球掉到皇冠下面就接不到了），接住就收进皇冠，叠 <b>COMBO</b>，60 秒内总分更高获胜！</p>
                 </div>
               </div>
               <div class="simple-rule-card">
                 <div class="sr-icon">🌀</div>
                 <div class="sr-text">
-                  <strong>2. 接满 30 球，皇冠升级成吸力皇冠</strong>
-                  <p>累计接住 <b>30</b> 个礼球，皇冠自动刮起<b>吸力旋风</b>，<b>6 秒</b>内把附近的球卷进皇冠，每球 <b>2 倍</b>分。操作不变，还是移头。</p>
+                  <strong>2. 连续接住 30 球，皇冠升级成吸力皇冠</strong>
+                  <p><b>连续</b>接住 <b>30</b> 个礼球（漏接一个就从 0 重来），皇冠自动刮起<b>吸力旋风</b>，<b>6 秒</b>内把附近的球卷进皇冠，每球 <b>2 倍</b>分。操作不变，还是移头。</p>
                 </div>
               </div>
             </div>
 
             <div class="tut-tip-box">
-              🖱️ 无摄像头模拟：<strong>移动鼠标</strong>代替移头接球，接满 30 球后皇冠会自动升级
+              🖱️ 无摄像头模拟：<strong>移动鼠标</strong>代替移头接球，连续接住 30 球后皇冠会自动升级
             </div>
 
             <button class="primary-btn" id="btn-tut-start">🚀 我知道了，开始 60s PK！</button>
@@ -222,7 +222,7 @@
           <span class="guide-pill">Part 3 · 主播 1v1 PK 音游原型</span>
           <h2>《星礼对决》<br />StarCatcher PK</h2>
           <p class="guide-sub">
-            瞄准直播间<strong>两两主播 PK 赛</strong>真实场景：把传统“喊麦拼榜单”变成「观众送礼掉球（礼物越大球越大）× 主播戴皇冠用头接球 × 接满 30 球升级吸力皇冠」的 60 秒小游戏。
+            瞄准直播间<strong>两两主播 PK 赛</strong>真实场景：把传统“喊麦拼榜单”变成「观众送礼掉球（礼物越大球越大）× 主播戴皇冠用头接球 × 连续接住 30 球升级吸力皇冠」的 60 秒小游戏。
           </p>
         </div>
 
@@ -234,11 +234,11 @@
           </div>
           <div class="trigger-card">
             <div class="t-head"><span>2. 皇冠接球连击</span><span class="t-tag gold">碰到即收下</span></div>
-            <p>AR 皇冠跟随头部位置与倾斜，球碰到皇冠就被收进皇冠并消失，不会弹走；每个球只计 1 次分和 1 格充能，连击越高单球分越高，漏接则连击清零。</p>
+            <p>AR 皇冠跟随头部位置与倾斜，只有从上方落到皇冠上的球才算接住：球的中心要高于皇冠中心，掉到皇冠下面的球再碰到也不算，脸也不接球。接住的球收进皇冠并消失，不会弹走；每个球只计 1 次分和 1 格充能，连击越高单球分越高，漏接则连击和充能都清零。</p>
           </div>
           <div class="trigger-card">
-            <div class="t-head"><span>3. 接满 30 球：吸力皇冠</span><span class="t-tag cyan">6 秒 · 2 倍分</span></div>
-            <p>累计接住 30 球后，皇冠自动升级成吸力皇冠，周围刮起向内旋转的风：6 秒内，皇冠周围约 0.42 屏宽范围内的球被风卷进皇冠、自动接住，每球 2 倍分。不需要新动作，主播继续移头把吸力范围对准球。</p>
+            <div class="t-head"><span>3. 连续接住 30 球：吸力皇冠</span><span class="t-tag cyan">6 秒 · 2 倍分</span></div>
+            <p>连续接住 30 球（中间漏接一个就从 0 重新计）后，皇冠自动升级成吸力皇冠，周围刮起向内旋转的风：6 秒内，皇冠周围约 0.42 屏宽范围内的球被风卷进皇冠、自动接住，每球 2 倍分。不需要新动作，主播继续移头把吸力范围对准球。</p>
           </div>
         </div>
 
@@ -252,7 +252,7 @@
         </div>
 
         <div class="guide-sim-hint">
-          💡 <strong>桌面无摄像头快捷操作</strong>：移动鼠标代替移头，控制皇冠接球；接满 30 球后皇冠自动升级，不需要其他按键。
+          💡 <strong>桌面无摄像头快捷操作</strong>：移动鼠标代替移头，控制皇冠接球；连续接住 30 球后皇冠自动升级，不需要其他按键。
         </div>
       </aside>
     </div>

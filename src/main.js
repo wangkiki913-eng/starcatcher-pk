@@ -136,7 +136,7 @@ function updateEnergyUI(energy) {
   const caught = Math.min(ULTIMATE_CATCHES, Math.round(energy));
   energyWrapEl.classList.remove('ready');
   energyFillEl.style.width = `${Math.round((caught / ULTIMATE_CATCHES) * 100)}%`;
-  energyPctEl.textContent = `接球 ${caught}/${ULTIMATE_CATCHES} · 满了自动升级`;
+  energyPctEl.textContent = `连续接 ${caught}/${ULTIMATE_CATCHES} · 漏接清零`;
 }
 
 function updateScoreUI(score, combo, energy) {
@@ -197,7 +197,7 @@ const physics = createPhysicsEngine({
       ultBannerTimer = setTimeout(() => {
         supernovaBannerEl.classList.add('hidden');
       }, 1700);
-      pushDanmaku('🌀 吸力皇冠', `已接满 ${ULTIMATE_CATCHES} 球，皇冠升级 ${durationSec} 秒：范围内的球自动吸入，${SUCTION_CONFIG.pointMult} 倍分！`, true);
+      pushDanmaku('🌀 吸力皇冠', `已连续接住 ${ULTIMATE_CATCHES} 球，皇冠升级 ${durationSec} 秒：范围内的球自动吸入，${SUCTION_CONFIG.pointMult} 倍分！`, true);
     },
     onUltimateFinish(points, caught, score, combo) {
       updateScoreUI(score, combo, physics.state.energy);
@@ -466,7 +466,7 @@ function loop(nowMs) {
       roiUltStatusEl.textContent = `🌀 吸力皇冠生效中 (${physics.state.suctionTimer.toFixed(1)}s) · 已吸入 ${physics.state.suctionCaught} 球`;
       updateEnergyUI(physics.state.energy);
     } else {
-      roiUltStatusEl.textContent = `吸力皇冠充能 ${physics.state.energy}/${ULTIMATE_CATCHES}（接满自动升级）`;
+      roiUltStatusEl.textContent = `吸力皇冠充能 ${physics.state.energy}/${ULTIMATE_CATCHES}（连续接满自动升级，漏接清零）`;
     }
 
     if (gamePhase === 'playing') {

@@ -4,9 +4,12 @@
  *    size: small gift (rose) -> small, fast orb that is hard to catch; big gift (rocket) -> big,
  *    slow orb worth more points. Orbs are released one at a time; the more gifts arrive in a
  *    short time (gift heat), the faster they drop and the more uncaught orbs may fall at once.
- * 2) Catch = absorb: an orb that touches the crown (or the head) is caught once, then shrinks
- *    into the crown and disappears. No bounce, no second hit.
- * 3) Suction crown: every ULTIMATE_CATCHES caught orbs, the crown upgrades by itself into a
+ * 2) Catch = absorb: an orb that touches the crown FROM ABOVE (orb centre higher than the
+ *    crown centre) is caught once, then shrinks into the crown and disappears. An orb that has
+ *    already dropped below the crown cannot be caught by sweeping the crown into it, and the
+ *    face does not catch. No bounce, no second hit.
+ * 3) Suction crown: every ULTIMATE_CATCHES caught orbs IN A ROW, the crown upgrades by itself
+ *    into a suction crown (one miss resets the count to 0) for
  *    suction crown for SUCTION_CONFIG.durationSec. Orbs inside its range are pulled
  *    in by a visible wind and caught automatically for SUCTION_CONFIG.pointMult x points. Same action as before
  *    (move the head), just a bigger catch range: no extra gesture to learn.
@@ -99,8 +102,9 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     combo: 0,
     maxCombo: 0,
     orbsCaught: 0,
+    orbsMissed: 0,
     ultimatesUsed: 0, // how many times the suction crown was activated
-    energy: 0, // caught orbs toward the suction crown, 0..ULTIMATE_CATCHES
+    energy: 0, // orbs caught in a row toward the suction crown, 0..ULTIMATE_CATCHES; a miss resets it
     heatLevel: 0, // index into HEAT_LEVELS
     maxFallingSeen: 0, // peak number of uncaught orbs on screen (test hook)
     hitArcFlash: 0,
@@ -253,6 +257,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     state.combo = 0;
     state.maxCombo = 0;
     state.orbsCaught = 0;
+    state.orbsMissed = 0;
     state.ultimatesUsed = 0;
     state.energy = 0;
     state.hitArcFlash = 0;
@@ -332,6 +337,20 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     callbacks?.onScore?.(state.score, state.combo, state.energy);
   }
 
+  let canvasW0 = 400;
+  /** A missed orb breaks the streak: combo and the charge (catches in a row) go back to 0. */
+  function registerMiss(x, canvasH) {
+    state.orbsMissed += 1;
+    const chargeLost = state.suctionTimer <= 0 && !suctionPending && state.energy > 0;
+    if (state.combo === 0 && !chargeLost) return;
+    state.combo = 0;
+    if (chargeLost) {
+      state.energy = 0;
+      spawnFloatingText(Math.max(70, Math.min(x, canvasW0 - 70)), canvasH - 90, '漏接 · 充能清零', '#FE2C55');
+    }
+    callbacks?.onScore?.(state.score, state.combo, state.energy);
+  }
+
   function touches(o, cx, cy, cr) {
     const dx = o.x - cx;
     const dy = o.y - cy;
@@ -340,6 +359,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
   }
 
   function update(dt, canvasW, canvasH, trackerState) {
+    canvasW0 = canvasW;
     const safeDt = Math.min(dt, 0.05);
     elapsed += safeDt;
     state.screenFlash = Math.max(0, state.screenFlash - safeDt * 2.8);
@@ -446,23 +466,22 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
         o.vx = -Math.abs(o.vx) * 0.78;
       }
 
-      // Catch: touching the crown (or the head) catches the orb once
+      // Catch: only the top of the crown catches. The orb centre must be higher than the crown
+      // centre when they touch, so an orb that already fell past the crown is never caught by
+      // moving the crown into it from above or from the side. The face does not catch.
+      // While the suction wind is on, orbs inside its range are pulled in from any side.
       if (state.playing && faceActive) {
-        const crownHit = touches(o, cx, cy, inSuction ? cr * 1.25 : cr);
-        if (crownHit || touches(o, trackerState.faceX, trackerState.faceY, trackerState.faceRadius)) {
+        if (inSuction ? touches(o, cx, cy, cr * 1.25) : o.y < cy && touches(o, cx, cy, cr)) {
           catchOrb(o, o.x, o.y, inSuction);
           continue;
         }
       }
 
-      // Missed: below the stage
+      // Missed: below the stage. Resets the combo and the in-a-row charge for the suction crown.
       if (o.y - o.radius > canvasH + 30) {
         o.active = false;
         activeOrbCount -= 1;
-        if (state.combo > 0) {
-          state.combo = 0;
-          callbacks?.onScore?.(state.score, state.combo, state.energy);
-        }
+        registerMiss(o.x, canvasH);
       }
     }
 
