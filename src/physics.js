@@ -7,12 +7,12 @@
  * 2) Catch = absorb: an orb that touches the crown (or the head) is caught once, then shrinks
  *    into the crown and disappears. No bounce, no second hit.
  * 3) Suction crown: every ULTIMATE_CATCHES caught orbs, the crown upgrades by itself into a
- *    fan-driven suction crown for SUCTION_CONFIG.durationSec. Orbs inside its range are pulled
- *    in and caught automatically for SUCTION_CONFIG.pointMult x points. Same action as before
+ *    suction crown for SUCTION_CONFIG.durationSec. Orbs inside its range are pulled
+ *    in by a visible wind and caught automatically for SUCTION_CONFIG.pointMult x points. Same action as before
  *    (move the head), just a bigger catch range: no extra gesture to learn.
  */
 
-import { drawCrown, drawSuctionFan } from './sprites.js';
+import { drawCrown, drawSuctionWind } from './sprites.js';
 
 export const MAX_PARTICLES = 300;
 export const MAX_ORBS = 45;
@@ -108,7 +108,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     suctionRange: 0,
     suctionCaught: 0,
     suctionPoints: 0,
-    fanPhase: 0,
+    windTime: 0, // seconds since the current suction started (drives the wind animation)
     activeParticles: 0,
     activeOrbs: 0,
     screenFlash: 0,
@@ -271,6 +271,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     suctionPending = false;
     state.energy = 0;
     state.suctionTimer = SUCTION_CONFIG.durationSec;
+    state.windTime = 0;
     state.suctionRange = Math.max(canvasW * SUCTION_CONFIG.rangeScale, crownRadius * 3.5);
     state.suctionCaught = 0;
     state.suctionPoints = 0;
@@ -385,7 +386,7 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     }
     const suctionActive = state.playing && state.suctionTimer > 0;
     if (suctionActive) {
-      state.fanPhase += safeDt * 22;
+      state.windTime += safeDt;
       state.suctionTimer -= safeDt;
       if (state.suctionTimer <= 0) finishSuction();
     }
@@ -532,45 +533,18 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     const cx = trackerState.crownX;
     const cy = trackerState.crownY;
 
-    // 1. Suction range: a soft disc with rings flowing inward toward the crown
+    // 1. Suction wind: gusts spiral in from the range edge and pour into the crown
     if (faceActive && suctionActive) {
-      const R = state.suctionRange;
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const g = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R);
-      g.addColorStop(0, 'rgba(37, 244, 238, 0.16)');
-      g.addColorStop(1, 'rgba(37, 244, 238, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(37, 244, 238, 0.55)';
-      ctx.setLineDash([8, 10]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      for (let k = 0; k < 3; k++) {
-        const t = 1 - ((elapsed * 0.9 + k / 3) % 1);
-        ctx.globalAlpha = 0.5 * (1 - t) + 0.1;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(4, R * t), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
+      drawSuctionWind(ctx, cx, cy, state.suctionRange, trackerState.crownRadius, state.windTime,
+        state.suctionTimer / SUCTION_CONFIG.durationSec, SUCTION_CONFIG.durationSec);
     }
 
     // 2. Caught orbs shrink into the crown: drawn under it so they look absorbed
     drawOrbs(ctx, true);
 
-    // 3. Crown on top of the head (the catch surface); with a spinning fan while suction is on
+    // 3. Crown on top of the head (the catch surface); glowing while the suction wind is on
     if (faceActive) {
       drawCrown(ctx, sprites, cx, cy, trackerState.crownRadius, trackerState.headRoll, state.hitArcFlash, suctionActive, elapsed);
-      if (suctionActive) {
-        drawSuctionFan(ctx, cx, cy, trackerState.crownRadius, trackerState.headRoll, state.fanPhase, state.suctionTimer / SUCTION_CONFIG.durationSec);
-      }
     }
 
     // 4. Falling gift orbs

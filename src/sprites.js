@@ -217,55 +217,105 @@ export function drawCrown(ctx, sprites, x, y, radius, roll, hitFlash, suctionOn,
 }
 
 /**
- * Fan on the front of the crown while the suction crown is active.
- * `left` (1 -> 0) is the remaining share of the suction time, shown as a ring around the fan.
+ * Wind of the suction crown: visible gusts spiral in from the edge of the suction range and
+ * pour into the crown, with dust carried along and a swirling intake right at the crown.
+ * Drawn under the crown so the wind looks like it goes into it. No allocation per frame.
+ * - range: suction radius in px; radius: crown radius in px
+ * - t: seconds since the suction started; left: remaining share of the suction time (1 -> 0)
+ * The swirl turns the same way as the pull in physics.js (angle decreases while moving in).
  */
-export function drawSuctionFan(ctx, x, y, radius, roll, phase, left) {
-  const w = radius * 2.7;
-  const h = w * (160 / 260);
-  const r = radius * 0.5;
-  ctx.save();
-  ctx.translate(x, y + radius * 0.25);
-  ctx.rotate(roll);
-  ctx.translate(0, -h * 0.36);
+const WIND_STREAMS = 7;
+const WIND_GUSTS = 2;
+const WIND_SEG = 14;
+const WIND_TAIL = 0.34;
+const WIND_SWIRL = 2.3;
+const WIND_MOTES = 42;
 
-  // housing
-  ctx.fillStyle = 'rgba(10, 14, 30, 0.82)';
+export function drawSuctionWind(ctx, x, y, range, radius, t, left, total) {
+  const fade = Math.max(0, Math.min(1, (1 - left) * total * 5, left * total)); // 0.2 s in, 1 s out
+  if (fade <= 0) return;
+  const cy = y - radius * 0.2; // visual centre of the crown
+  const inner = radius * 0.3;
+  const scale = Math.max(0.6, radius / 60);
+  const rAt = (s) => inner + (range - inner) * Math.pow(1 - s, 1.35);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'butt';
+
+  // air pulled toward the crown: a soft disc and a faint edge so the host sees the range
+  const g = ctx.createRadialGradient(x, cy, radius * 0.5, x, cy, range);
+  g.addColorStop(0, `rgba(120, 240, 255, ${0.2 * fade})`);
+  g.addColorStop(1, 'rgba(120, 240, 255, 0)');
+  ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.12, 0, Math.PI * 2);
+  ctx.arc(x, cy, range, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.stroke();
-
-  // remaining time ring
-  ctx.strokeStyle = '#25F4EE';
-  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = `rgba(160, 245, 255, ${0.22 * fade})`;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, left));
+  ctx.arc(x, cy, range, 0, Math.PI * 2);
   ctx.stroke();
 
-  // blades
-  ctx.save();
-  ctx.rotate(phase);
-  for (let b = 0; b < 4; b++) {
-    ctx.rotate(Math.PI / 2);
-    const grad = ctx.createLinearGradient(0, 0, r, 0);
-    grad.addColorStop(0, '#FFD700');
-    grad.addColorStop(1, '#25F4EE');
-    ctx.fillStyle = grad;
+  // gusts: streaks that travel inward along spirals, bright at the head, thin near the crown
+  for (let i = 0; i < WIND_STREAMS; i++) {
+    const base = (i / WIND_STREAMS) * Math.PI * 2 - t * 0.5;
+    for (let k = 0; k < WIND_GUSTS; k++) {
+      const head = (t * 0.62 + k / WIND_GUSTS + i * 0.37) % 1;
+      for (let j = 0; j < WIND_SEG; j++) {
+        const s1 = head - WIND_TAIL * (1 - (j + 1) / WIND_SEG);
+        if (s1 <= 0) continue;
+        const s0 = Math.max(0, head - WIND_TAIL * (1 - j / WIND_SEG));
+        const r0 = rAt(s0);
+        const r1 = rAt(s1);
+        const a0 = base - s0 * WIND_SWIRL;
+        const a1 = base - s1 * WIND_SWIRL;
+        const nearCrown = Math.min(1, (1 - s1) * 4);
+        ctx.globalAlpha = fade * nearCrown * (0.12 + 0.6 * ((j + 1) / WIND_SEG));
+        ctx.strokeStyle = j > WIND_SEG - 4 ? '#E8FEFF' : '#7DEFFF';
+        ctx.lineWidth = scale * (1.2 + 4.2 * (1 - s1));
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a0) * r0, cy + Math.sin(a0) * r0);
+        ctx.lineTo(x + Math.cos(a1) * r1, cy + Math.sin(a1) * r1);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // dust carried by the wind
+  ctx.fillStyle = '#FFF6C8';
+  for (let m = 0; m < WIND_MOTES; m++) {
+    const s = (t * 0.75 + m * 0.6180339) % 1;
+    const a = m * 2.39996 - t * 0.5 - s * WIND_SWIRL;
+    const r = rAt(s);
+    ctx.globalAlpha = fade * Math.min(1, s * 6) * Math.min(1, (1 - s) * 5) * 0.8;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(r * 0.55, -r * 0.5, r * 0.98, -r * 0.12);
-    ctx.quadraticCurveTo(r * 0.6, r * 0.12, 0, 0);
+    ctx.arc(x + Math.cos(a) * r, cy + Math.sin(a) * r, scale * (1 + 1.6 * (1 - s)), 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
 
-  // hub
-  ctx.fillStyle = '#ffffff';
+  ctx.lineCap = 'round';
+  // intake: a tight whirl and a glow where the wind enters the crown
+  const glow = ctx.createRadialGradient(x, cy, 0, x, cy, radius * 1.7);
+  glow.addColorStop(0, `rgba(220, 255, 255, ${0.45 * fade})`);
+  glow.addColorStop(1, 'rgba(120, 240, 255, 0)');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+  ctx.arc(x, cy, radius * 1.7, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = '#CFFBFF';
+  for (let k = 0; k < 3; k++) {
+    const rr = radius * (1.55 - k * 0.38);
+    const rot = -t * (5 + k * 2.5);
+    ctx.globalAlpha = fade * (0.35 + k * 0.15);
+    ctx.lineWidth = scale * (2.4 - k * 0.5);
+    for (let h = 0; h < 2; h++) {
+      const st = rot + h * Math.PI;
+      ctx.beginPath();
+      ctx.ellipse(x, cy, rr, rr * 0.5, 0, st, st + 1.5);
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
