@@ -291,7 +291,7 @@ export function createFaceTracker() {
       target.jawOpen = simInput.jawDown ? 0.86 : 0.04;
       target.browInnerUp = simInput.browPulseTimer > 0 ? 0.92 : 0.05;
       target.eyeBlink = 0.02;
-      smoothed.inferenceMs = 0.4;
+      smoothed.inferenceMs = null; // simulation mode runs no face model: nothing to measure
     }
 
     // Framerate-independent exponential smoothing (Lerp)

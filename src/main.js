@@ -389,9 +389,13 @@ let lastHudUpdateMs = 0;
 function loop(nowMs) {
   const dt = (nowMs - lastFrameMs) / 1000;
   lastFrameMs = nowMs;
+  // Physics uses a clamped step for stability; FPS and the PK clock use real elapsed time,
+  // so a slow device shows its real frame rate and a 60s match lasts 60s. (A tab paused in
+  // the background for more than 1s does not drain the clock.)
   const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+  const wallDt = Math.min(Math.max(dt, 0), 1);
 
-  fpsAccum += safeDt;
+  fpsAccum += wallDt;
   fpsFrames += 1;
   if (fpsAccum >= 0.4) {
     currentFps = Math.round(fpsFrames / fpsAccum);
@@ -401,7 +405,7 @@ function loop(nowMs) {
 
   // PK Match Countdown & Gift-Driven Simulated Audience / Rival Pacing
   if (gamePhase === 'playing') {
-    pkTimeRemaining -= safeDt;
+    pkTimeRemaining -= wallDt;
     if (pkTimeRemaining <= 0) {
       finishPkMatch();
     } else {
@@ -456,7 +460,7 @@ function loop(nowMs) {
     lastHudUpdateMs = nowMs;
     hudFpsMini.textContent = `${currentFps}`;
     hudFps.textContent = `${currentFps} FPS`;
-    hudInfer.textContent = `${trackerState.inferenceMs.toFixed(1)} ms`;
+    hudInfer.textContent = trackerState.inferenceMs == null ? '模拟模式无推理' : `${trackerState.inferenceMs.toFixed(1)} ms`;
     hudPool.textContent = `${physics.state.activeParticles}/${MAX_PARTICLES}`;
 
     if (tracker.getMode() === 'sim') {

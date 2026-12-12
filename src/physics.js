@@ -400,6 +400,11 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
     for (let i = 0; i < MAX_ORBS; i++) {
       const o = orbs[i];
       if (!o.active) continue;
+      if (o.energized) {
+        // Already scored on its first crown contact: clear it without scoring again.
+        o.active = false;
+        continue;
+      }
       state.vortexClearedCount += 1;
       const orbBonus = o.points * 3;
       state.vortexBonusTotal += orbBonus;
@@ -514,6 +519,8 @@ export function createPhysicsEngine({ sprites, audio, callbacks }) {
         if (dist < vortexSwallowDist) {
           o.active = false;
           activeOrbCount -= 1;
+          // An orb already caught by the crown was scored once; swallowing it adds nothing.
+          if (o.energized) continue;
           state.vortexClearedCount += 1;
           state.orbsCaught += 1;
           state.combo += 1;
