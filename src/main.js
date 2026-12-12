@@ -178,10 +178,10 @@ const physics = createPhysicsEngine({
       const u = senderName || DANMAKU_USERS[Math.floor(Math.random() * DANMAKU_USERS.length)];
       const label =
         kind === 'rose'
-          ? `送出 🌹 玫瑰 → 掉落 ${count} 颗小球（小球难接）`
+          ? `送出 🌹 玫瑰 → 掉落 ${count} 颗小球`
           : kind === 'star'
             ? `送出 ✨ 星币 → 掉落 ${count} 颗中球`
-            : `送出 🚀 火箭 → 掉落 ${count} 颗大球（好接、分高）！`;
+            : `送出 🚀 火箭 → 掉落 ${count} 颗大球！`;
       pushDanmaku(u, label, kind === 'rocket');
     },
     onHeatChange(level, info) {
@@ -259,7 +259,7 @@ function startPkMatch() {
   rushTimer = 10 + Math.random() * 4;
   rushPending.length = 0;
   physics.setPlaying(true);
-  pushDanmaku('PK 裁判', '⚔️ 60 秒 1v1 PK 正式开始！观众送礼掉球，用头接球连击！大礼物掉大球更好接', true);
+  pushDanmaku('PK 裁判', '⚔️ 60 秒 1v1 PK 正式开始！观众送礼掉球，用头接球连击！', true);
   if (simFanOn) {
     physics.triggerGiftPack('rose', stageW, 'Kiki✨');
   }
